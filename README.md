@@ -62,6 +62,7 @@ You can also integrate Wormholy using the **Swift Package Manager**!
 - **Enable/Disable WebSocket Tracking**: Use `Wormholy.setWebSocketEnabled(_:)` to toggle native `URLSessionWebSocketTask` tracking. WebSocket tracking is independent from HTTP tracking and is disabled by default.
 - **Shake Gesture**: Control the activation of Wormholy via shake gesture with `Wormholy.shakeEnabled`.
 - **Status Check**: Use `Wormholy.isWormholyEnabled()` to inspect whether global Wormholy tracking is currently enabled.
+- **Clear Requests**: Use `Wormholy.clearRequests { }` to remove all captured network requests from Wormholy's storage. The completion handler is called on the main actor when the clear is done. Objective-C: `clearRequestsWithCompletion:`.
 
 ### Example Configuration
 
@@ -85,6 +86,9 @@ func configureWormholy() {
   Wormholy.setEnabled(false, sessionConfiguration: configuration)
 
   let session = URLSession(configuration: configuration)
+  // Wormholy.clearRequests { // Remove all captured requests at any time
+  //   // requests are now cleared
+  // }
   _ = session
 }
 ```
