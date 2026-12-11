@@ -56,33 +56,28 @@ public class CustomHTTPProtocol: URLProtocol {
     }
     
     override public func startLoading() {
-        // If Wormholy is disabled, do not proceed with request handling
-        guard Wormholy.isEnabled else {
-            client?.urlProtocolDidFinishLoading(self)
-            return
-        }
-        
         let newRequest = ((request as NSURLRequest).mutableCopy() as? NSMutableURLRequest)!
         CustomHTTPProtocol.setProperty(true, forKey: Constants.RequestHandledKey, in: newRequest)
+
+        if Wormholy.isEnabled {
+            let model = RequestModel(request: newRequest, session: session)
+            currentRequest = model
+            Task { @MainActor in
+                Storage.shared.saveRequest(model)
+            }
+        }
+
         sessionTask = session?.dataTask(with: newRequest as URLRequest)
         sessionTask?.resume()
-        
-        currentRequest = RequestModel(request: newRequest, session: session)
-        // Use Task to ensure the call to saveRequest is on the main actor
-        Task { @MainActor in
-            Storage.shared.saveRequest(currentRequest)
-        }
     }
     
     override public func stopLoading() {
         sessionTask?.cancel()
-        let updatedHttpBody = body(from: request)
-        
-        currentRequest?.copy(httpBody: updatedHttpBody)
-        
-        // Use Task to ensure the call to saveRequest is on the main actor
-        Task { @MainActor in
-            Storage.shared.saveRequest(currentRequest)
+        if let currentRequest {
+            currentRequest.copy(httpBody: body(from: request))
+            Task { @MainActor in
+                Storage.shared.saveRequest(currentRequest)
+            }
         }
         session?.invalidateAndCancel()
     }

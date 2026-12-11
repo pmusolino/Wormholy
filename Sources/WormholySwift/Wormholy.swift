@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import os
 import UIKit
 import SwiftUI
 
@@ -84,8 +85,12 @@ public class Wormholy: NSObject {
         }
     }
 
-    // Flag to determine if Wormholy is enabled
-    internal static var isEnabled: Bool = true
+    private static let enabledState = OSAllocatedUnfairLock(initialState: true)
+
+    internal static var isEnabled: Bool {
+        get { enabledState.withLock { $0 } }
+        set { enabledState.withLock { $0 = newValue } }
+    }
 
     /// Method to initialize Wormholy
     @objc public static func swiftyLoad() {
