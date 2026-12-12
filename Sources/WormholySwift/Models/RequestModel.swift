@@ -7,6 +7,7 @@
 //
 import Foundation
 import UIKit
+import os
 
 internal class RequestModel: Hashable, Decodable, ObservableObject {
     internal let id: String
@@ -26,6 +27,84 @@ internal class RequestModel: Hashable, Decodable, ObservableObject {
     @Published internal private(set) var errorClientDescription: String?
     @Published internal private(set) var duration: Double?
     
+    static let bodyLimit = 512 * 1024
+    @MainActor weak var storage: Storage?
+    var retainedBytes: Int { (httpBody?.count ?? 0) + (dataResponse?.count ?? 0) }
+    private var requestBodySize: Int?
+    private var streamTruncated = false
+    @Published private var responseBodySize: Int?
+
+    private struct ResponseBuffer {
+        var pending = Data()
+        var received = 0
+        var scheduled = false
+    }
+
+    private let buffer = OSAllocatedUnfairLock(initialState: ResponseBuffer())
+
+    var originalRequestSize: Int? {
+        if streamTruncated { return countOfRequestBodyBytesBeforeEncoding.flatMap(Int.init(exactly:)) }
+        return requestBodySize ?? httpBody?.count
+    }
+
+    var originalResponseSize: Int? { responseBodySize ?? dataResponse?.count }
+
+    var requestTruncation: String? {
+        if streamTruncated { return "Body truncated after \(httpBody?.count ?? 0) bytes" }
+        guard let size = requestBodySize, size > (httpBody?.count ?? 0) else { return nil }
+        return "Body truncated · \(size) bytes total"
+    }
+
+    var responseTruncation: String? {
+        guard let size = responseBodySize, size > (dataResponse?.count ?? 0) else { return nil }
+        return "Body truncated · \(size) bytes total"
+    }
+
+    @MainActor
+    func setStreamBody(_ data: Data, truncated: Bool) {
+        let previousSize = httpBody?.count ?? 0
+        streamTruncated = truncated
+        requestBodySize = truncated ? nil : data.count
+        httpBody = data.isEmpty ? nil : data
+        storage?.adjustBodyBytes(by: data.count - previousSize)
+    }
+
+    func receive(_ data: Data) {
+        let schedule = buffer.withLock { state in
+            let remaining = max(0, Self.bodyLimit - state.received)
+            state.received += data.count
+            if remaining > 0 {
+                data.withUnsafeBytes { state.pending.append(contentsOf: $0.prefix(remaining)) }
+            }
+            guard !state.scheduled else { return false }
+            state.scheduled = true
+            return true
+        }
+        if schedule {
+            DispatchQueue.main.async { self.publishResponse() }
+        }
+    }
+
+    @MainActor
+    private func publishResponse() {
+        let (chunk, size) = buffer.withLock { state in
+            defer {
+                state.pending = Data()
+                state.scheduled = false
+            }
+            return (state.pending, state.received)
+        }
+        if !chunk.isEmpty {
+            if dataResponse == nil {
+                dataResponse = chunk
+            } else {
+                dataResponse?.append(chunk)
+            }
+            storage?.adjustBodyBytes(by: chunk.count)
+        }
+        responseBodySize = size
+    }
+
     // Variables for network statistics
     @Published public private(set) var requestStartDate: Date?
     @Published public private(set) var requestEndDate: Date?
@@ -72,7 +151,11 @@ internal class RequestModel: Hashable, Decodable, ObservableObject {
         method = request.httpMethod ?? "GET"
         credentials = [:]
         var headers = request.allHTTPHeaderFields ?? [:]
-        httpBody = request.httpBody
+        if let body = request.httpBody {
+            requestBodySize = body.count
+            let limit = Self.bodyLimit
+            httpBody = body.count > limit ? body.withUnsafeBytes { Data($0.prefix(limit)) } : body
+        }
         code = 0
         
         // collect all HTTP Request headers except the "Cookie" header. Many request representations treat cookies with special parameters or structures. For cookie collection, refer to the bottom part of this method
@@ -169,10 +252,8 @@ internal class RequestModel: Hashable, Decodable, ObservableObject {
     // because publishing changes from background threads is not allowed.
     func copy(credentials: [String: String]? = nil,
               cookies: String? = nil,
-              httpBody: Data? = nil,
               code: Int? = nil,
               responseHeaders: [String: String]? = nil,
-              dataResponse: Data? = nil,
               errorClientDescription: String? = nil,
               duration: Double? = nil,
               requestStartDate: Date? = nil,
@@ -192,21 +273,11 @@ internal class RequestModel: Hashable, Decodable, ObservableObject {
             if let cookies = cookies {
                 self.cookies = cookies
             }
-            if let httpBody = httpBody {
-                self.httpBody = httpBody
-            }
             if let code = code {
                 self.code = code
             }
             if let responseHeaders = responseHeaders {
                 self.responseHeaders = responseHeaders
-            }
-            if let dataResponse = dataResponse {
-                if self.dataResponse != nil {
-                    self.dataResponse?.append(dataResponse)
-                } else {
-                    self.dataResponse = dataResponse
-                }
             }
             if let errorClientDescription = errorClientDescription {
                 self.errorClientDescription = errorClientDescription
@@ -256,6 +327,7 @@ internal class RequestModel: Hashable, Decodable, ObservableObject {
     }
     
     var curlRequest: String {
+        if let requestTruncation { return "# cURL unavailable: \(requestTruncation)" }
         var components = ["$ curl -v"]
 
         guard
@@ -296,6 +368,7 @@ internal class RequestModel: Hashable, Decodable, ObservableObject {
     }
     
     var postmanItem: PMItem? {
+        guard requestTruncation == nil else { return nil }
         guard
             let url = URL(string: self.url),
             let scheme = self.scheme,
@@ -344,7 +417,9 @@ internal class RequestModel: Hashable, Decodable, ObservableObject {
         } ?? []
         
         let responseBody: String
-        if let data = dataResponse, let string = String(data: data, encoding: .utf8) {
+        if let responseTruncation {
+            responseBody = responseTruncation
+        } else if let data = dataResponse, let string = String(data: data, encoding: .utf8) {
             responseBody = string
         }
         else {

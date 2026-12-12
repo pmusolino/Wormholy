@@ -8,7 +8,7 @@
 import SwiftUI
 
 internal struct RequestsView: View {
-    @State private var searchText = Storage.defaultFilter ?? ""
+    @State private var searchText = Wormholy.defaultFilter ?? ""
     @ObservedObject private var storage = Storage.shared
     @State private var mode: TrafficMode = .requests
     @State private var filteredRequests: [RequestModel] = []
@@ -22,9 +22,6 @@ internal struct RequestsView: View {
     init(requests: [RequestModel] = [], webSocketConnections: [WebSocketModel] = []) {
         _filteredRequests = State(initialValue: requests)
         _filteredConnections = State(initialValue: webSocketConnections)
-        if let defaultFilter = Storage.defaultFilter, !defaultFilter.isEmpty {
-            _searchText = State(initialValue: defaultFilter)
-        }
     }
 
     var body: some View {

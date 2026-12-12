@@ -21,19 +21,20 @@ public class Wormholy: NSObject {
         set { CustomHTTPProtocol.ignoredHosts = newValue }
     }
 
+    private static let historyLimit = OSAllocatedUnfairLock<NSNumber?>(initialState: nil)
+    private static let filter = OSAllocatedUnfairLock<String?>(initialState: nil)
+
     /// Limit the logging count.
     ///
     /// The configured value is applied separately to HTTP requests and WebSocket connections.
     @objc public static var limit: NSNumber? {
-        get {
-            Task { @MainActor in
-                return Storage.limit
-            }
-            return nil // Placeholder return, adjust as needed
-        }
+        get { historyLimit.withLock { $0 } }
         set {
-            Task { @MainActor in
-                Storage.limit = newValue
+            historyLimit.withLock { $0 = newValue }
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { Storage.shared.trimHistory() }
+            } else {
+                DispatchQueue.main.async { Storage.shared.trimHistory() }
             }
         }
     }
@@ -72,17 +73,8 @@ public class Wormholy: NSObject {
     /// Default filter for the search box
     ///
     @objc public static var defaultFilter: String? {
-        get {
-            Task { @MainActor in
-                return Storage.defaultFilter
-            }
-            return nil // Placeholder return, adjust as needed
-        }
-        set {
-            Task { @MainActor in
-                Storage.defaultFilter = newValue
-            }
-        }
+        get { filter.withLock { $0 } }
+        set { filter.withLock { $0 = newValue } }
     }
 
     private static let enabledState = OSAllocatedUnfairLock(initialState: true)

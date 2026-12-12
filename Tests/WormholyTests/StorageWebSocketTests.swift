@@ -5,17 +5,20 @@ import XCTest
 @testable import WormholySwift
 
 final class StorageWebSocketTests: XCTestCase {
+    private var previousLimit: NSNumber?
+
     @MainActor
     override func setUp() async throws {
         try await super.setUp()
+        previousLimit = Wormholy.limit
         Storage.shared.clearWebSocketConnections()
-        Storage.limit = nil
+        Wormholy.limit = nil
     }
 
     @MainActor
     override func tearDown() async throws {
         Storage.shared.clearWebSocketConnections()
-        Storage.limit = nil
+        Wormholy.limit = previousLimit
         try await super.tearDown()
     }
 
@@ -32,7 +35,7 @@ final class StorageWebSocketTests: XCTestCase {
 
     @MainActor
     func testSaveWebSocketConnectionRespectsLimit() {
-        Storage.limit = 2
+        Wormholy.limit = 2
 
         for index in 0..<3 {
             Storage.shared.saveWebSocketConnection(WebSocketModel(url: "wss://example.com/\(index)"))

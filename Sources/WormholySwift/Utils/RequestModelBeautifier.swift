@@ -44,19 +44,20 @@ internal class RequestModelBeautifier {
         return (LocalizedStringKey(combinedString), combinedString)
     }
     
-    static func body(_ body: Data?, splitLength: Int? = nil) -> (LocalizedStringKey, String) {
-        guard let body = body else {
-            return (LocalizedStringKey("-"), "-")
+    static func bodyText(_ data: Data?, truncated: Bool) -> String? {
+        guard let data else { return nil }
+        if let text = String(data: data, encoding: .utf8) {
+            return text.prettyPrintedJSON ?? text
         }
-        
-        if let data = splitLength != nil ? String(data: body, encoding: .utf8)?.characters(n: splitLength!) : String(data: body, encoding: .utf8) {
-            let prettyData = data.prettyPrintedJSON ?? data
-            return (LocalizedStringKey(prettyData), prettyData)
+        // A byte limit can split the final UTF-8 scalar.
+        guard truncated, let start = data.suffix(3).lastIndex(where: { $0 & 0xC0 != 0x80 }),
+              (0xC2...0xF4).contains(data[start]),
+              data.distance(from: start, to: data.endIndex) < (~data[start]).leadingZeroBitCount else {
+            return nil
         }
-        
-        return (LocalizedStringKey("-"), "-")
+        return String(data: data[..<start], encoding: .utf8)
     }
-    
+
     static func txtExport(request: RequestModel) -> String {
         var txt: String = ""
         txt += "*** Overview *** \n"
@@ -64,11 +65,13 @@ internal class RequestModelBeautifier {
         txt += "*** Request Header *** \n"
         txt += "\(String(describing: header(request.headers).1))\n\n"
         txt += "*** Request Body *** \n"
-        txt += "\(String(describing: body(request.httpBody).1))\n\n"
+        if let notice = request.requestTruncation { txt += notice + "\n" }
+        txt += "\(bodyText(request.httpBody, truncated: request.requestTruncation != nil) ?? "-")\n\n"
         txt += "*** Response Header *** \n"
         txt += "\(String(describing: header(request.responseHeaders).1))\n\n"
         txt += "*** Response Body *** \n"
-        txt += "\(String(describing: body(request.dataResponse).1))\n\n"
+        if let notice = request.responseTruncation { txt += notice + "\n" }
+        txt += "\(bodyText(request.dataResponse, truncated: request.responseTruncation != nil) ?? "-")\n\n"
         txt += "------------------------------------------------------------------------\n"
         txt += "------------------------------------------------------------------------\n"
         txt += "------------------------------------------------------------------------\n\n\n\n"

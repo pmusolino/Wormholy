@@ -33,9 +33,9 @@ internal struct BodyDetailView: View {
     private let dataBody: String
     private let kind: Kind
 
-    init(dataBody: Data, kind: Kind) {
-        if let body = String(data: dataBody, encoding: .utf8), !body.isEmpty {
-            self.dataBody = body.prettyPrintedJSON ?? body
+    init(dataBody: Data, kind: Kind, truncated: Bool = false) {
+        if let body = RequestModelBeautifier.bodyText(dataBody, truncated: truncated), !body.isEmpty {
+            self.dataBody = body
         } else {
             self.dataBody = "No body available"
         }

@@ -11,12 +11,16 @@ import Foundation
 @MainActor
 internal class Storage: NSObject, ObservableObject {
 
-    internal static let shared: Storage = Storage()
-  
-    internal static var limit: NSNumber? = nil
+    static let shared = Storage()
+    private let byteLimit: Int
+    private var bodyBytes = 0
 
-    internal static var defaultFilter: String? = nil
-    
+    init(byteLimit: Int = 32 * 1024 * 1024) {
+        self.byteLimit = max(0, byteLimit)
+    }
+
+    private var countLimit: Int? { Wormholy.limit.map { max(0, $0.intValue) } }
+
     // The requests array is published to notify SwiftUI views of changes.
     @Published internal private(set) var requests: [RequestModel] = []
 
@@ -27,32 +31,58 @@ internal class Storage: NSObject, ObservableObject {
     internal func saveRequest(_ request: RequestModel?) {
         guard let request = request else { return }
 
-        // Check if the request already exists and update it
         if let index = requests.firstIndex(where: { $0.id == request.id }) {
+            let previous = requests[index]
+            previous.storage = nil
+            bodyBytes -= previous.retainedBytes
             requests[index] = request
         } else {
-            // Add the new request
             requests.insert(request, at: 0)
-
-            // Enforce the limit if set
-            if let limit = Storage.limit?.intValue, requests.count > limit {
-                requests.removeLast()
-            }
         }
+        request.storage = self
+        adjustBodyBytes(by: request.retainedBytes)
+    }
+
+    func adjustBodyBytes(by delta: Int) {
+        bodyBytes += delta
+        trimRequests()
+    }
+
+    private func trimRequests() {
+        let limit = countLimit ?? 200
+        var end = requests.count
+        while end > 0 && (end > limit || bodyBytes > byteLimit) {
+            end -= 1
+            let evicted = requests[end]
+            evicted.storage = nil
+            bodyBytes -= evicted.retainedBytes
+        }
+        if end < requests.count {
+            requests.removeSubrange(end...)
+        }
+    }
+
+    func trimHistory() {
+        trimRequests()
+        trimWebSocketConnections()
     }
 
     // Method to clear all requests
     internal func clearRequests() {
+        requests.forEach { $0.storage = nil }
+        bodyBytes = 0
         requests.removeAll()
     }
 
     // Method to save a WebSocket connection
     internal func saveWebSocketConnection(_ connection: WebSocketModel) {
         webSocketConnections.insert(connection, at: 0)
+        trimWebSocketConnections()
+    }
 
-        // Enforce the limit if set
-        if let limit = Storage.limit?.intValue, webSocketConnections.count > limit {
-            webSocketConnections.removeLast()
+    private func trimWebSocketConnections() {
+        if let limit = countLimit, webSocketConnections.count > limit {
+            webSocketConnections.removeSubrange(limit...)
         }
     }
 

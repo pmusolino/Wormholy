@@ -9,25 +9,18 @@
 import Foundation
 
 extension InputStream {
-    /// Reads all available data from the InputStream and returns it as a Data object.
-    /// This method is utilized in CustomHTTPProtocol.swift to extract the HTTP body
-    /// from a request when the body is provided as a stream rather than direct data.
-    internal func readfully() -> Data {
+    func readBody(limit: Int) -> (data: Data, truncated: Bool) {
+        guard limit > 0 else { return (Data(), true) }
         var result = Data()
         var buffer = [UInt8](repeating: 0, count: 4096)
-        
         open()
-        
-        var amount = 0
-        repeat {
-            amount = read(&buffer, maxLength: buffer.count)
-            if amount > 0 {
-                result.append(buffer, count: amount)
-            }
-        } while amount > 0
-        
-        close()
-        
-        return result
+        defer { close() }
+
+        while result.count < limit {
+            let count = read(&buffer, maxLength: min(buffer.count, limit - result.count))
+            guard count > 0 else { return (result, count < 0) }
+            result.append(buffer, count: count)
+        }
+        return (result, read(&buffer, maxLength: 1) != 0)
     }
 }

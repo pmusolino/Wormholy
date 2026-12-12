@@ -62,7 +62,7 @@ public class CustomHTTPProtocol: URLProtocol {
         if Wormholy.isEnabled {
             let model = RequestModel(request: newRequest, session: session)
             currentRequest = model
-            Task { @MainActor in
+            DispatchQueue.main.async {
                 Storage.shared.saveRequest(model)
             }
         }
@@ -73,22 +73,15 @@ public class CustomHTTPProtocol: URLProtocol {
     
     override public func stopLoading() {
         sessionTask?.cancel()
-        if let currentRequest {
-            currentRequest.copy(httpBody: body(from: request))
-            Task { @MainActor in
-                Storage.shared.saveRequest(currentRequest)
+        if let currentRequest, let stream = request.httpBodyStream {
+            let body = stream.readBody(limit: RequestModel.bodyLimit)
+            DispatchQueue.main.async {
+                currentRequest.setStreamBody(body.data, truncated: body.truncated)
             }
         }
         session?.invalidateAndCancel()
     }
-    
-    private func body(from request: URLRequest) -> Data? {
-        /// The receiver will have either an HTTP body or an HTTP body stream only one may be set for a request.
-        /// A HTTP body stream is preserved when copying an NSURLRequest object,
-        /// but is lost when a request is archived using the NSCoding protocol.
-        return request.httpBody ?? request.httpBodyStream?.readfully()
-    }
-    
+
     /// Inspects the request to see if the host has not been blacklisted and can be handled by this URL protocol.
     /// - Parameter request: The request being processed.
     private class func shouldHandleRequest(_ request: URLRequest) -> Bool {
@@ -107,7 +100,7 @@ public class CustomHTTPProtocol: URLProtocol {
 extension CustomHTTPProtocol: URLSessionDataDelegate {
     public func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         client?.urlProtocol(self, didLoad: data)
-        currentRequest?.copy(dataResponse: data)
+        currentRequest?.receive(data)
     }
     
     public func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {

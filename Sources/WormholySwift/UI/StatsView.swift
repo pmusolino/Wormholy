@@ -173,29 +173,29 @@ struct StatsView: View {
     }
     
     private var averageRequestSize: Int {
-        let totalSize = storage.requests.compactMap { $0.httpBody?.count }.reduce(0, +)
+        let totalSize = storage.requests.compactMap { $0.originalRequestSize }.reduce(0, +)
         return totalSize / max(storage.requests.count, 1)
     }
     
     private var minRequestSize: Int {
-        storage.requests.compactMap { $0.httpBody?.count }.min() ?? 0
+        storage.requests.compactMap { $0.originalRequestSize }.min() ?? 0
     }
     
     private var maxRequestSize: Int {
-        storage.requests.compactMap { $0.httpBody?.count }.max() ?? 0
+        storage.requests.compactMap { $0.originalRequestSize }.max() ?? 0
     }
     
     private var averageResponseSize: Int {
-        let totalSize = storage.requests.compactMap { $0.dataResponse?.count }.reduce(0, +)
+        let totalSize = storage.requests.compactMap { $0.originalResponseSize }.reduce(0, +)
         return totalSize / max(storage.requests.count, 1)
     }
     
     private var minResponseSize: Int {
-        storage.requests.compactMap { $0.dataResponse?.count }.min() ?? 0
+        storage.requests.compactMap { $0.originalResponseSize }.min() ?? 0
     }
     
     private var maxResponseSize: Int {
-        storage.requests.compactMap { $0.dataResponse?.count }.max() ?? 0
+        storage.requests.compactMap { $0.originalResponseSize }.max() ?? 0
     }
 }
 

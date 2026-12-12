@@ -30,9 +30,12 @@ internal struct RequestDetailView: View {
             }
 
             Section("Request Body") {
+                if let notice = request.requestTruncation {
+                    Text(notice).foregroundStyle(.secondary)
+                }
                 if let httpBody = request.httpBody {
                     NavigationLink("View body") {
-                        BodyDetailView(dataBody: httpBody, kind: .request)
+                        BodyDetailView(dataBody: httpBody, kind: .request, truncated: request.requestTruncation != nil)
                     }
                 } else {
                     Text("No body available")
@@ -48,9 +51,12 @@ internal struct RequestDetailView: View {
             }
 
             Section("Response Body") {
+                if let notice = request.responseTruncation {
+                    Text(notice).foregroundStyle(.secondary)
+                }
                 if let dataResponse = request.dataResponse {
                     NavigationLink("View body") {
-                        BodyDetailView(dataBody: dataResponse, kind: .response)
+                        BodyDetailView(dataBody: dataResponse, kind: .response, truncated: request.responseTruncation != nil)
                     }
                 } else {
                     Text("No body available")
@@ -81,9 +87,11 @@ internal struct RequestDetailView: View {
                     Button("Share as cURL", systemImage: "terminal") {
                         presentShareSheet(with: .curl)
                     }
+                    .disabled(request.requestTruncation != nil)
                     Button("Share as Postman", systemImage: "shippingbox") {
                         presentShareSheet(with: .postman)
                     }
+                    .disabled(request.requestTruncation != nil)
                 } label: {
                     Label("More", systemImage: "ellipsis.circle")
                 }
